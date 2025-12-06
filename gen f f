@@ -1,0 +1,99 @@
+import numpy as np
+import math
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
+import pandas as pd
+
+#konstante 
+MU = 1.32712440018e20      #Sunčev gravitacioni parametar 
+AU = 1.495978707e11        # 1 AU u metrima
+
+#parametri rodteljskog tela
+a_r = 2.40         #velika poluosa-AU
+eks = 0.13         #ekscentricitet 
+ink = 13.0         #inklinacija-stepeni
+
+arg_per  = 270.0   #(argument perihela) -stepeni
+long_cvor= 80.0    #(longituda uzlaznog čvora) -stepeni
+sred_ano = 75.0    #(srednja anomalija) -stepeni
+prava_ano= 90      #(prava anomalija) - stepeni
+
+N = 400            #broj fragmenata
+v_brz = 20         #ukupna brzina izbacivanja [m/s]  
+
+#konverzije u metre i radijane za Gauss 
+a_m = AU * a_r                     #a u metrima 
+ink_r = math.radians(ink)          #i u radijanima
+long_cvor_r = math.radians(long_cvor)
+arg_per_r   = math.radians(arg_per)
+sred_ano_r  = math.radians(sred_ano)
+prava_ano_r = math.radians(prava_ano)
+
+#Gaussove jednacine 
+def gauss_jednacine(a_m, eks, ink_r, VT, VR, VW):
+    L = math.sqrt(1 - eks*eks)             #√(1-e^2) (da ne ponavljam u jedancinama)
+    paC, paS = math.cos(prava_ano_r), math.sin(prava_ano_r)   #cos f,sin f
+    pomoc = 1 + eks*paC                    #1+ecosf (isto da ne ponavljam)
+    na = math.sqrt(MU / a_m**3)            #isto
+
+    #jednacine za da,de,dI
+    da = (2/(na*L)) * ( (pomoc)*VT + paS*(eks*paS)*VR )
+    de = (L/na)    * ( ((eks + 2*paC + eks*paC*paC)/pomoc)*VT + paS*VR )
+    dI = (L/na)    * (  math.cos(arg_per_r + prava_ano_r)/pomoc ) * VW
+    return da, de, dI
+
+#komponente impulsa VR=VT=VW=v/√3 
+opala = v_brz / math.sqrt(3.0)
+VR1 = VT1 = VW1 = opala
+
+#maksimalne promene po osama (poluose elipsoida) 
+da_max, de_max, dI_max = gauss_jednacine(a_m, eks, ink_r, VT1, VR1, VW1)
+A1 = abs(da_max) / AU               #da_max u AU   
+E1 = abs(de_max)                    #de_max bezdimenziono
+I1 = abs(math.degrees(dI_max))      #dI_max u stepenima 
+
+
+
+#nasumicno kretanje unutar elipsoida
+rendom = np.random.default_rng(123 + int(v_brz*1000))  #vezan za v_brz, da kada promenimo v_brz bi se menjalo
+pravci = rendom.normal(size=(N, 3))                    #slucajni 3D vektori
+pravci = pravci / np.linalg.norm(pravci, axis=1)[:,None]  #jedinicni pravci
+rastojanja = rendom.random(N)**(1/3)                   #uniformno po zapremini (da ne budu svi fragmenti zbijeni u centar)
+
+#pomeraji po osama elipsoida
+da = pravci[:,0] * rastojanja * A1     
+de = pravci[:,1] * rastojanja * E1    
+dI = pravci[:,2] * rastojanja * I1    
+
+#konacni podaci elementa fragmenata centar+pomeraj 
+a_konacno = a_r  + da                 
+e_konacno = eks  + de                  
+i_konacno = ink  + dI                  
+
+#lista 
+lista = pd.DataFrame({
+    "a_m": a_konacno,   
+    "eks": e_konacno,
+    "ink": i_konacno,
+    "long_cvor": np.full(N, long_cvor),
+    "arg_per":  np.full(N, arg_per),
+    "sred_ano": np.full(N, sred_ano)
+})
+
+pd.set_option("display.max_rows", None)
+pd.set_option("display.max_columns", None)
+print(lista.head(400))
+
+# grafik
+fig = plt.figure(figsize=(7,6))
+ax = fig.add_subplot(111, projection='3d')
+ax.scatter(a_konacno, e_konacno, i_konacno, s=18, alpha=0.75, label='fragmenti')
+ax.scatter([a_r], [eks], [ink], s=60, color='orange', label='roditeljsko telo')
+
+ax.set_xlabel('a (AU)')
+ax.set_ylabel('e')
+ax.set_zlabel('i (stepeni)')
+ax.set_title('fiktivna familija moja')
+ax.legend(loc='best')
+plt.tight_layout()
+plt.show()
